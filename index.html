@@ -694,10 +694,14 @@
                         <input type="text" id="shop-event" placeholder="Anlass / Notiz (optional, z. B. Königsfeier, Training)" style="flex:1.5; min-width:170px; margin:0;">
                     </div>
 
-                    <button type="submit" style="margin:0; background:var(--primary);">
-                        ➕ Auf die Einkaufsliste setzen
-                    </button>
-                </form>
+                   <div style="display:flex; gap:10px; flex-wrap:wrap;">
+    <button type="submit" id="shop-submit-btn" style="flex:1; background:var(--primary); color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; margin:0;">
+        ➕ Auf die Einkaufsliste setzen
+    </button>
+    <button type="button" id="btn-cancel-shop-edit" onclick="resetShoppingForm()" style="display:none; width:auto; background:#757575; color:white; border:none; padding:12px 16px; border-radius:6px; font-weight:bold; cursor:pointer; margin:0;">
+        ✖ Abbrechen
+    </button>
+</div>
 
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
                     <select id="shop-filter-category" onchange="loadShoppingList()" style="width:auto; min-width:200px; margin:0; padding:8px 10px; font-size:13px; background:#fff;">
@@ -2068,9 +2072,19 @@ async function deleteEvent(id) {
 }
 
 // --- EINKAUFSLISTE LOGIK (NUR MICHAEL RÜB & TOBIAS HEID) ---
+let currentShoppingEditId = null;
+window.shoppingItemsCache = [];
+
+function escapeShoppingHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
 
 async function addShoppingItem(event) {
-    event.preventDefault();
+    if (event) event.preventDefault();
     if (!canAccessShoppingList()) {
         showToast("Kein Zugriff auf die Einkaufsliste.", "error");
         return;
@@ -2091,32 +2105,136 @@ async function addShoppingItem(event) {
         return;
     }
 
-    const creatorName = currentProfileData?.full_name?.trim() || currentUser?.email || 'Unbekannt';
+    try {
+        if (currentShoppingEditId) {
+            const { data, error } = await sb
+                .from('shopping_items')
+                .update({
+                    title,
+                    quantity,
+                    category,
+                    event_note: eventNote
+                })
+                .eq('id', currentShoppingEditId)
+                .select('id');
+
+            requireAffectedRows(data, error, "Eintrag konnte nicht aktualisiert werden (Berechtigung / RLS prüfen).");
+            showToast("Artikel aktualisiert!", "success");
+        } else {
+            const creatorName = currentProfileData?.full_name?.trim() || currentUser?.email || 'Unbekannt';
+            const { data, error } = await sb
+                .from('shopping_items')
+                .insert([{
+                    title,
+                    quantity,
+                    category,
+                    event_note: eventNote,
+                    is_checked: false,
+                    created_by_name: creatorName,
+                    user_id: currentUser.id
+                }])
+                .select('id');
+
+            requireAffectedRows(data, error, "Eintrag konnte nicht gespeichert werden (Berechtigung / RLS prüfen).");
+            showToast("Artikel zur Einkaufsliste hinzugefügt!", "success");
+        }
+
+        resetShoppingForm();
+        loadShoppingList();
+    } catch (err) {
+        console.error("Fehler beim Speichern:", err);
+        showToast("Fehler: " + err.message, "error");
+    }
+}
+
+function editShoppingItem(itemId) {
+    if (!canAccessShoppingList()) return;
+
+    const item = (window.shoppingItemsCache || []).find(i => String(i.id) === String(itemId));
+    if (!item) return;
+
+    currentShoppingEditId = item.id;
+
+    const titleEl = document.getElementById('shop-title');
+    const qtyEl = document.getElementById('shop-quantity');
+    const catEl = document.getElementById('shop-category');
+    const eventEl = document.getElementById('shop-event');
+
+    if (titleEl) titleEl.value = item.title || '';
+    if (qtyEl) qtyEl.value = item.quantity || '';
+    if (catEl && item.category) catEl.value = item.category;
+    if (eventEl) eventEl.value = item.event_note || '';
+
+    const submitBtn = document.querySelector('#view-shopping form button[type="submit"]');
+    if (submitBtn) {
+        submitBtn.innerText = "💾 Änderungen speichern";
+        submitBtn.style.background = "#ef6c00";
+    }
+
+    const cancelBtn = document.getElementById('btn-cancel-shop-edit');
+    if (cancelBtn) cancelBtn.style.display = "inline-block";
+
+    titleEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    titleEl?.focus();
+}
+
+function resetShoppingForm() {
+    currentShoppingEditId = null;
+
+    const titleEl = document.getElementById('shop-title');
+    const qtyEl = document.getElementById('shop-quantity');
+    const eventEl = document.getElementById('shop-event');
+
+    if (titleEl) titleEl.value = '';
+    if (qtyEl) qtyEl.value = '';
+    if (eventEl) eventEl.value = '';
+
+    const submitBtn = document.querySelector('#view-shopping form button[type="submit"]');
+    if (submitBtn) {
+        submitBtn.innerText = "➕ Auf die Einkaufsliste setzen";
+        submitBtn.style.background = "";
+    }
+
+    const cancelBtn = document.getElementById('btn-cancel-shop-edit');
+    if (cancelBtn) cancelBtn.style.display = "none";
+}
+
+async function deleteShoppingItem(itemId) {
+    if (!canAccessShoppingList()) return;
+
+    const item = (window.shoppingItemsCache || []).find(i => String(i.id) === String(itemId));
+    const detailsHtml = item
+        ? `<strong>Artikel:</strong> ${escapeShoppingHtml(item.title)}${item.quantity ? ` (${escapeShoppingHtml(item.quantity)})` : ''}<br><strong>Kategorie:</strong> ${escapeShoppingHtml(item.category || 'Sonstiges')}`
+        : '';
+
+    const confirmed = await showConfirmModal(
+        "Möchtest du diesen Artikel wirklich von der Einkaufsliste löschen?",
+        {
+            title: "Artikel löschen",
+            detailsHtml,
+            confirmText: "Löschen",
+            danger: true
+        }
+    );
+    if (!confirmed) return;
 
     try {
         const { data, error } = await sb
             .from('shopping_items')
-            .insert([{
-                title,
-                quantity,
-                category,
-                event_note: eventNote,
-                is_checked: false,
-                created_by_name: creatorName,
-                user_id: currentUser.id
-            }])
+            .delete()
+            .eq('id', itemId)
             .select('id');
 
-        requireAffectedRows(data, error, "Eintrag konnte nicht gespeichert werden (Berechtigung / RLS prüfen).");
+        requireAffectedRows(data, error, "Artikel konnte nicht gelöscht werden (Berechtigung / RLS prüfen).");
 
-        if (titleEl) titleEl.value = '';
-        if (qtyEl) qtyEl.value = '';
-        if (eventEl) eventEl.value = '';
+        if (String(currentShoppingEditId) === String(itemId)) {
+            resetShoppingForm();
+        }
 
-        showToast("Artikel zur Einkaufsliste hinzugefügt!", "success");
+        showToast("Artikel gelöscht.", "info");
         loadShoppingList();
     } catch (err) {
-        console.error("Fehler beim Hinzufügen:", err);
+        console.error("Fehler beim Löschen:", err);
         showToast("Fehler: " + err.message, "error");
     }
 }
@@ -2191,8 +2309,10 @@ async function loadShoppingList() {
 
         if (error) throw new Error(error.message);
 
+        window.shoppingItemsCache = data || [];
+
         const filterCat = document.getElementById('shop-filter-category')?.value || 'ALL';
-        const items = (data || []).filter(item => filterCat === 'ALL' || item.category === filterCat);
+        const items = window.shoppingItemsCache.filter(item => filterCat === 'ALL' || item.category === filterCat);
 
         if (items.length === 0) {
             container.innerHTML = `<p style="color:#666; text-align:center; padding:18px; background:#fafafa; border-radius:8px; border:1px dashed #ddd;">Keine Einträge in der Einkaufsliste.</p>`;
@@ -2207,12 +2327,12 @@ async function loadShoppingList() {
             const titleStyle = item.is_checked ? 'text-decoration:line-through; color:#888;' : 'font-weight:bold; color:#222;';
             const rowBg = item.is_checked ? '#f5f5f5' : '#ffffff';
             const qtyBadge = item.quantity
-                ? `<span style="background:#e8f5e9; color:var(--primary-dark); padding:2px 8px; border-radius:999px; font-size:12px; font-weight:bold;">${item.quantity}</span>`
+                ? `<span style="background:#e8f5e9; color:var(--primary-dark); padding:2px 8px; border-radius:999px; font-size:12px; font-weight:bold;">${escapeShoppingHtml(item.quantity)}</span>`
                 : '';
             const eventInfo = item.event_note
-                ? `<div style="font-size:12px; color:#555; margin-top:2px;">📌 Anlass: ${item.event_note}</div>`
+                ? `<div style="font-size:12px; color:#555; margin-top:2px;">📌 Anlass: ${escapeShoppingHtml(item.event_note)}</div>`
                 : '';
-            const metaInfo = `<div style="font-size:11px; color:#888; margin-top:2px;">${item.category || 'Sonstiges'} · von ${item.created_by_name || 'Unbekannt'}</div>`;
+            const metaInfo = `<div style="font-size:11px; color:#888; margin-top:2px;">${escapeShoppingHtml(item.category || 'Sonstiges')} · von ${escapeShoppingHtml(item.created_by_name || 'Unbekannt')}</div>`;
 
             return `
                 <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px; border:1px solid #e0e0e0; border-radius:8px; background:${rowBg};">
@@ -2220,13 +2340,17 @@ async function loadShoppingList() {
                         <input type="checkbox" ${checkedAttr} onchange="toggleShoppingItem('${item.id}', this.checked)" style="width:20px; height:20px; min-width:20px; margin:2px 0 0 0; cursor:pointer;">
                         <div style="flex:1;">
                             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <span style="${titleStyle} font-size:15px;">${item.title}</span>
+                                <span style="${titleStyle} font-size:15px;">${escapeShoppingHtml(item.title)}</span>
                                 ${qtyBadge}
                             </div>
                             ${eventInfo}
                             ${metaInfo}
                         </div>
                     </label>
+                    <div style="display:flex; gap:6px; flex-shrink:0;">
+                        <button type="button" onclick="editShoppingItem('${item.id}')" title="Bearbeiten" style="width:auto; margin:0; background:#f57c00; color:white; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:13px;">✏️</button>
+                        <button type="button" onclick="deleteShoppingItem('${item.id}')" title="Löschen" style="width:auto; margin:0; background:#d32f2f; color:white; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:13px;">🗑️</button>
+                    </div>
                 </div>
             `;
         }).join('');
