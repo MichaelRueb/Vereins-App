@@ -621,6 +621,7 @@
             <div id="tab-meals" class="tab" onclick="switchTab('meals')">Essen</div>
             <div id="tab-mileage" class="tab" onclick="switchTab('mileage')">Fahrten</div>
             <div id="tab-profile" class="tab" onclick="switchTab('profile')">Profil</div>
+            <div id="tab-shopping" class="tab" style="display:none; background:#e8f5e9; color:var(--primary-dark);" onclick="switchTab('shopping')">🛒 Einkauf</div>
             <div id="tab-admin" class="tab" style="display:none;" onclick="switchTab('admin')">Admin</div>
             <div id="tab-gau" class="tab" style="display:none; background:var(--accent); color:white;" onclick="switchTab('gau')">Gau-Meldung</div>
         </div>
@@ -654,6 +655,10 @@
                     <span class="home-tile-icon">👤</span>
                     <span>Profil</span>
                 </button>
+                <button type="button" id="home-tile-shopping" class="home-tile home-tile-admin" style="display:none;" onclick="switchTab('shopping')">
+                    <span class="home-tile-icon">🛒</span>
+                    <span>Einkaufsliste</span>
+                </button>
                 <button type="button" id="home-tile-gau" class="home-tile home-tile-accent" style="display:none;" onclick="switchTab('gau')">
                     <span class="home-tile-icon">🎯</span>
                     <span>Gau-Meldung</span>
@@ -662,6 +667,55 @@
                     <span class="home-tile-icon">⚙️</span>
                     <span>Admin</span>
                 </button>
+            </div>
+        </div>
+
+        <!-- EINKAUFSLISTE VIEW (NUR MICHAEL RÜB & TOBIAS HEID) -->
+        <div id="view-shopping" class="view-section" style="display:none;">
+            <div class="card" style="box-shadow:none; padding:0;">
+                <h3 style="margin-top:0; color:var(--primary);">🛒 Einkaufsliste (Michael & Tobias)</h3>
+                <p style="font-size:13px; color:#666; margin-top:-6px;">
+                    Alles für Trainings-Essen, Feste und Getränkebestellungen beim Hönig.
+                </p>
+
+                <form onsubmit="addShoppingItem(event)" style="display:flex; flex-direction:column; gap:10px; background:#f8faf8; padding:14px; border-radius:8px; border:1px solid #dcedc8; margin-bottom:16px;">
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <input type="text" id="shop-title" placeholder="Artikel (z. B. Kellerbier, Wienerla, Servietten...)" required style="flex:2; min-width:180px; margin:0;">
+                        <input type="text" id="shop-quantity" placeholder="Menge (z. B. 3 Kisten / 5 kg)" style="flex:1; min-width:120px; margin:0;">
+                    </div>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <select id="shop-category" style="flex:1; min-width:170px; margin:0; background:#fff;">
+                            <option value="Getränke Hönig">🍺 Getränke Hönig</option>
+                            <option value="Essen / Küche">🍲 Essen / Küche</option>
+                            <option value="Feste & Veranstaltungen">🎉 Feste & Veranstaltungen</option>
+                            <option value="Sonstiges">📦 Sonstiges</option>
+                        </select>
+                        <input type="text" id="shop-event" placeholder="Anlass / Notiz (optional, z. B. Königsfeier, Training)" style="flex:1.5; min-width:170px; margin:0;">
+                    </div>
+
+                    <button type="submit" style="margin:0; background:var(--primary);">
+                        ➕ Auf die Einkaufsliste setzen
+                    </button>
+                </form>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <select id="shop-filter-category" onchange="loadShoppingList()" style="width:auto; min-width:200px; margin:0; padding:8px 10px; font-size:13px; background:#fff;">
+                        <option value="ALL">Alle Kategorien anzeigen</option>
+                        <option value="Getränke Hönig">🍺 Nur Getränke Hönig</option>
+                        <option value="Essen / Küche">🍲 Nur Essen / Küche</option>
+                        <option value="Feste & Veranstaltungen">🎉 Nur Feste & Veranstaltungen</option>
+                        <option value="Sonstiges">📦 Nur Sonstiges</option>
+                    </select>
+
+                    <button type="button" onclick="clearCheckedShoppingItems()" style="width:auto; margin:0; background:#757575; padding:8px 14px; font-size:13px;">
+                        🧹 Erledigte entfernen
+                    </button>
+                </div>
+
+                <div id="shopping-list-container">
+                    <p>Lade Einkaufsliste...</p>
+                </div>
             </div>
         </div>
 
@@ -1193,6 +1247,7 @@ try {
 }
 
 const ADMIN_EMAIL = "zonk1981.mz@googlemail.com";
+const SHOPPING_ALLOWED_NAMES = ["michael rüb", "tobias heid"];
 const ALL_TEAMS = ["Luftgewehr 1", "Luftgewehr 2", "Luftgewehr 3", "Luftgewehr Auflage", "Luftpistole 1", "Luftpistole 2", "Sportpistole", "Großkaliber", "Passiv / Sonstige"];
 let isRegOpen = false; 
 const ALL_DISCIPLINES = [
@@ -1281,6 +1336,15 @@ let all = [];
 let currentWorkEditId = null;
 let isStandOpen = false;
 let currentProfileData = null;
+
+function canAccessShoppingList() {
+    if (!currentUser) return false;
+    if (isAdmin || (currentUser.email && currentUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase())) {
+        return true;
+    }
+    const profileName = (currentProfileData?.full_name || '').trim().toLowerCase();
+    return SHOPPING_ALLOWED_NAMES.includes(profileName);
+}
 
 // ==========================================
 // 2B. ZENTRALE DIALOG- & RLS-HILFSFUNKTIONEN
@@ -1508,6 +1572,17 @@ function syncHomeMenuTiles() {
         welcomeEl.textContent = firstName
             ? `Willkommen, ${firstName}! Wähle einen Bereich aus:`
             : 'Wähle einen Bereich aus:';
+    }
+
+    const canShop = canAccessShoppingList();
+    const tabShopping = document.getElementById('tab-shopping');
+    if (tabShopping) {
+        tabShopping.style.display = canShop ? 'block' : 'none';
+    }
+
+    const tileShopping = document.getElementById('home-tile-shopping');
+    if (tileShopping) {
+        tileShopping.style.display = canShop ? 'flex' : 'none';
     }
 
     const tileGau = document.getElementById('home-tile-gau');
@@ -1992,10 +2067,193 @@ async function deleteEvent(id) {
     }
 }
 
+// --- EINKAUFSLISTE LOGIK (NUR MICHAEL RÜB & TOBIAS HEID) ---
+
+async function addShoppingItem(event) {
+    event.preventDefault();
+    if (!canAccessShoppingList()) {
+        showToast("Kein Zugriff auf die Einkaufsliste.", "error");
+        return;
+    }
+
+    const titleEl = document.getElementById('shop-title');
+    const qtyEl = document.getElementById('shop-quantity');
+    const catEl = document.getElementById('shop-category');
+    const eventEl = document.getElementById('shop-event');
+
+    const title = titleEl ? titleEl.value.trim() : '';
+    const quantity = qtyEl ? qtyEl.value.trim() : '';
+    const category = catEl ? catEl.value : 'Sonstiges';
+    const eventNote = eventEl ? eventEl.value.trim() : '';
+
+    if (!title) {
+        showToast("Bitte einen Artikel eingeben!", "error");
+        return;
+    }
+
+    const creatorName = currentProfileData?.full_name?.trim() || currentUser?.email || 'Unbekannt';
+
+    try {
+        const { data, error } = await sb
+            .from('shopping_items')
+            .insert([{
+                title,
+                quantity,
+                category,
+                event_note: eventNote,
+                is_checked: false,
+                created_by_name: creatorName,
+                user_id: currentUser.id
+            }])
+            .select('id');
+
+        requireAffectedRows(data, error, "Eintrag konnte nicht gespeichert werden (Berechtigung / RLS prüfen).");
+
+        if (titleEl) titleEl.value = '';
+        if (qtyEl) qtyEl.value = '';
+        if (eventEl) eventEl.value = '';
+
+        showToast("Artikel zur Einkaufsliste hinzugefügt!", "success");
+        loadShoppingList();
+    } catch (err) {
+        console.error("Fehler beim Hinzufügen:", err);
+        showToast("Fehler: " + err.message, "error");
+    }
+}
+
+async function toggleShoppingItem(itemId, checked) {
+    if (!canAccessShoppingList()) return;
+
+    try {
+        const { data, error } = await sb
+            .from('shopping_items')
+            .update({ is_checked: Boolean(checked) })
+            .eq('id', itemId)
+            .select('id');
+
+        requireAffectedRows(data, error, "Status konnte nicht aktualisiert werden.");
+        loadShoppingList();
+    } catch (err) {
+        console.error("Fehler beim Status-Update:", err);
+        showToast("Fehler: " + err.message, "error");
+        loadShoppingList();
+    }
+}
+
+async function clearCheckedShoppingItems() {
+    if (!canAccessShoppingList()) return;
+
+    const confirmed = await showConfirmModal(
+        "Alle abgehakten / erledigten Artikel von der Einkaufsliste entfernen?",
+        {
+            title: "Erledigte Artikel entfernen",
+            confirmText: "Entfernen",
+            danger: true
+        }
+    );
+    if (!confirmed) return;
+
+    try {
+        const { data, error } = await sb
+            .from('shopping_items')
+            .delete()
+            .eq('is_checked', true)
+            .select('id');
+
+        if (error) throw new Error(error.message);
+
+        const count = Array.isArray(data) ? data.length : 0;
+        showToast(count > 0 ? `${count} erledigte Artikel entfernt.` : "Keine erledigten Artikel vorhanden.", "info");
+        loadShoppingList();
+    } catch (err) {
+        console.error("Fehler beim Entfernen erledigter Artikel:", err);
+        showToast("Fehler: " + err.message, "error");
+    }
+}
+
+async function loadShoppingList() {
+    const container = document.getElementById('shopping-list-container');
+    if (!container) return;
+
+    if (!canAccessShoppingList()) {
+        container.innerHTML = `<p style="color:#d32f2f;">Kein Zugriff auf diesen Bereich.</p>`;
+        return;
+    }
+
+    container.innerHTML = `<p>Lade Einkaufsliste...</p>`;
+
+    try {
+        const { data, error } = await sb
+            .from('shopping_items')
+            .select('*')
+            .order('is_checked', { ascending: true })
+            .order('created_at', { ascending: false });
+
+        if (error) throw new Error(error.message);
+
+        const filterCat = document.getElementById('shop-filter-category')?.value || 'ALL';
+        const items = (data || []).filter(item => filterCat === 'ALL' || item.category === filterCat);
+
+        if (items.length === 0) {
+            container.innerHTML = `<p style="color:#666; text-align:center; padding:18px; background:#fafafa; border-radius:8px; border:1px dashed #ddd;">Keine Einträge in der Einkaufsliste.</p>`;
+            return;
+        }
+
+        const openCount = items.filter(i => !i.is_checked).length;
+        const doneCount = items.filter(i => i.is_checked).length;
+
+        const rowsHtml = items.map(item => {
+            const checkedAttr = item.is_checked ? 'checked' : '';
+            const titleStyle = item.is_checked ? 'text-decoration:line-through; color:#888;' : 'font-weight:bold; color:#222;';
+            const rowBg = item.is_checked ? '#f5f5f5' : '#ffffff';
+            const qtyBadge = item.quantity
+                ? `<span style="background:#e8f5e9; color:var(--primary-dark); padding:2px 8px; border-radius:999px; font-size:12px; font-weight:bold;">${item.quantity}</span>`
+                : '';
+            const eventInfo = item.event_note
+                ? `<div style="font-size:12px; color:#555; margin-top:2px;">📌 Anlass: ${item.event_note}</div>`
+                : '';
+            const metaInfo = `<div style="font-size:11px; color:#888; margin-top:2px;">${item.category || 'Sonstiges'} · von ${item.created_by_name || 'Unbekannt'}</div>`;
+
+            return `
+                <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px; border:1px solid #e0e0e0; border-radius:8px; background:${rowBg};">
+                    <label style="display:flex; align-items:flex-start; gap:10px; flex:1; cursor:pointer; margin:0;">
+                        <input type="checkbox" ${checkedAttr} onchange="toggleShoppingItem('${item.id}', this.checked)" style="width:20px; height:20px; min-width:20px; margin:2px 0 0 0; cursor:pointer;">
+                        <div style="flex:1;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span style="${titleStyle} font-size:15px;">${item.title}</span>
+                                ${qtyBadge}
+                            </div>
+                            ${eventInfo}
+                            ${metaInfo}
+                        </div>
+                    </label>
+                </div>
+            `;
+        }).join('');
+
+        container.innerHTML = `
+            <div style="font-size:12px; color:#555; margin-bottom:8px;">
+                Offen: <strong>${openCount}</strong> · Erledigt: <strong>${doneCount}</strong>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                ${rowsHtml}
+            </div>
+        `;
+    } catch (err) {
+        console.error("Fehler beim Laden der Einkaufsliste:", err);
+        container.innerHTML = `<p style="color:#d32f2f;">Fehler beim Laden: ${err.message}</p>`;
+    }
+}
+
 // --- TABS & NAVIGATION ---
 
 function switchTab(t) { 
-    ['home', 'hours', 'events', 'profile', 'admin', 'mileage', 'gau', 'meals'].forEach(v => { 
+    if (t === 'shopping' && !canAccessShoppingList()) {
+        showToast("Kein Zugriff auf die Einkaufsliste.", "error");
+        t = 'home';
+    }
+
+    ['home', 'hours', 'events', 'profile', 'admin', 'mileage', 'gau', 'meals', 'shopping'].forEach(v => { 
         const view = document.getElementById('view-' + v);
         const tab = document.getElementById('tab-' + v);
         
@@ -2009,6 +2267,10 @@ function switchTab(t) {
 
     if (t === 'hours') {
         loadHistory();
+    }
+
+    if (t === 'shopping') {
+        loadShoppingList();
     }
 
     if(t === 'admin') {
@@ -3224,6 +3486,7 @@ async function exportFullBackup() {
         'profiles', 
         'work_hours', 
         'mileage_logs',
+        'shopping_items',
         '_logs', 
         'club_events', 
         'competitions', 
